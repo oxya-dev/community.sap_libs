@@ -45,13 +45,14 @@ try:
 
     class LocalSocketHttpAuthenticated(HttpAuthenticated):
         """Authenticated HTTP transport using Unix domain sockets."""
-        def __init__(self, socketpath, **kwargs):
+        def __init__(self, socketpath, socket_timeout=None, **kwargs):
             HttpAuthenticated.__init__(self, **kwargs)
             self._socketpath = socketpath
+            self._socket_timeout = socket_timeout
 
         def u2handlers(self):
             handlers = HttpTransport.u2handlers(self)
-            handlers.append(LocalSocketHandler(socketpath=self._socketpath))
+            handlers.append(LocalSocketHandler(socketpath=self._socketpath, socket_timeout=self._socket_timeout))
             return handlers
 
 except ImportError:
@@ -60,7 +61,7 @@ except ImportError:
 
     # Dummy class when suds is not available (keeps imports stable in tests)
     class LocalSocketHttpAuthenticated(object):
-        def __init__(self, socketpath, **kwargs):
+        def __init__(self, socketpath, socket_timeout=None, **kwargs):
             pass
 
         def u2handlers(self):
@@ -85,24 +86,33 @@ FORCE_REQUIRED_EXACT = ("shutdown", "instancestop")
 class LocalSocketHttpConnection(HTTPConnection):
     """HTTP connection class that uses Unix domain sockets."""
     def __init__(self, host, port=None, timeout=socket._GLOBAL_DEFAULT_TIMEOUT,
-                 source_address=None, socketpath=None):
+                 source_address=None, socketpath=None, socket_timeout=None):
         super(LocalSocketHttpConnection, self).__init__(host, port, timeout, source_address)
         self.socketpath = socketpath
+        self.socket_timeout = socket_timeout
 
     def connect(self):
-        """Connect to Unix domain socket."""
+        """Connect to Unix domain socket.
+
+        socket_timeout bounds the connect and every read; None keeps the
+        historical blocking behaviour.
+        """
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        if self.socket_timeout is not None:
+            self.sock.settimeout(self.socket_timeout)
         self.sock.connect(self.socketpath)
 
 
 class LocalSocketHandler(HTTPHandler):
     """HTTP handler for Unix domain sockets."""
-    def __init__(self, debuglevel=0, socketpath=None):
+    def __init__(self, debuglevel=0, socketpath=None, socket_timeout=None):
         self._debuglevel = debuglevel
         self._socketpath = socketpath
+        self._socket_timeout = socket_timeout
 
     def http_open(self, req):
-        return self.do_open(LocalSocketHttpConnection, req, socketpath=self._socketpath)
+        return self.do_open(LocalSocketHttpConnection, req, socketpath=self._socketpath,
+                            socket_timeout=self._socket_timeout)
 
 
 def is_read_only_function(function_name):
@@ -144,9 +154,12 @@ def recursive_dict(suds_object):
     return out
 
 
-def connection(service_name, hostname, port, username, password, sysnr=None, is_socket=False):
+def connection(service_name, hostname, port, username, password, sysnr=None, is_socket=False, timeout=None):
     """
     Return a SOAP client for the given service (sapcontrol or saphostctrl).
+
+    timeout bounds every request in seconds (local socket and HTTP). None keeps
+    the historical behaviour: no limit on the local socket, 10 seconds over HTTP.
     """
     # Prepare connection details before attempting to connect.
     if is_socket:
@@ -170,10 +183,11 @@ def connection(service_name, hostname, port, username, password, sysnr=None, is_
             if not os.path.exists(unix_socket):
                 raise Exception("SAP control Unix socket not found: {0}".format(unix_socket))
 
-            localsocket = LocalSocketHttpAuthenticated(unix_socket)
+            localsocket = LocalSocketHttpAuthenticated(unix_socket, socket_timeout=timeout)
             client = Client(connection_url, transport=localsocket)
         else:
-            client = Client(connection_url, username=username, password=password, timeout=10)
+            client = Client(connection_url, username=username, password=password,
+                            timeout=timeout if timeout is not None else 10)
 
         return client
 

@@ -1,0 +1,5 @@
+---
+minor_changes:
+  - sapstartsrv_client - ``connection()`` accepts an optional ``timeout`` that bounds every request,
+    on the local Unix socket as well as over HTTP. Without it, the behaviour is unchanged (no limit
+    on the local socket, 10 seconds over HTTP).
