@@ -239,16 +239,22 @@ def compute_overall_state(processes):
 
 
 def find_regression(processes, best_seen):
-    """Update best_seen with each process' highest state; return the first process that went back."""
+    """Update best_seen with each process' highest state; return the first process that went back.
+
+    A process is identified by its name and description: HANA reports one process per tenant
+    under the same name (hdbindexserver for SYSTEMDB and for each tenant), only the description
+    tells them apart.
+    """
     for proc in processes:
-        name = proc.get("name")
+        key = (proc.get("name"), proc.get("description"))
         status = proc.get("dispstatus") or DISPSTATUS_GRAY
         rank = STATE_RANK.get(status, 0)
-        best = best_seen.get(name)
+        best = best_seen.get(key)
         if best is not None and rank < STATE_RANK.get(best, 0):
-            return {"process": name, "from_state": best, "to_state": status}
+            label = key[0] if not key[1] else "{0} ({1})".format(key[0], key[1])
+            return {"process": label, "from_state": best, "to_state": status}
         if best is None or rank > STATE_RANK.get(best, 0):
-            best_seen[name] = status
+            best_seen[key] = status
     return None
 
 

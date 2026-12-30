@@ -244,6 +244,20 @@ class TestSapInstanceState(ModuleTestCase):
         self.assertIsInstance(exit_exc, AnsibleFailJson)
         self.assertIn("RED", exit_exc.args[0]['msg'])
 
+    def test_start_hana_tenants_sharing_a_process_name_is_not_a_regression(self):
+        """HANA lists hdbindexserver once per tenant: one GREEN and one YELLOW is progress, not a regression."""
+        def hana(system_db, tenant):
+            return {"item": [
+                {"name": "hdbindexserver", "description": "HDB Indexserver-XDH", "dispstatus": system_db, "pid": 1},
+                {"name": "hdbindexserver", "description": "HDB Indexserver-XDL", "dispstatus": tenant, "pid": 2},
+            ]}
+        exit_exc, _calls, _conn = self.run_module(
+            {"sysnr": "00", "state": "started", "post_startup_delay": 0},
+            {"GetProcessList": [hana(GRAY, GRAY), hana(GREEN, YELLOW), hana(GREEN, GREEN)]},
+        )
+        self.assertIsInstance(exit_exc, AnsibleExitJson)
+        self.assertEqual(exit_exc.args[0]['state'], GREEN)
+
 
 class TestWaitForState(ModuleTestCase):
     """wait_for_state with a controlled clock (the module uses time.time)."""
